@@ -5,8 +5,16 @@ datasources:
     uid: prometheus
     type: prometheus
     access: proxy
-    url: http://prometheus:9090
+    url: https://prometheus:9090
     isDefault: true
     editable: false
     jsonData:
       timeInterval: 30s # matches scrape_interval, so rate windows are sized correctly
+      # Verify Prometheus against our CA only, and present Grafana's client certificate.
+      tlsAuth: true
+      tlsAuthWithCACert: true
+      serverName: prometheus
+    secureJsonData:
+      tlsCACert: $__file{/certs/ca.crt}
+      tlsClientCert: $__file{/certs/client.crt}
+      tlsClientKey: $__file{/certs/client.key}
