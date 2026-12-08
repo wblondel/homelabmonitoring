@@ -1,0 +1,12 @@
+# Powerline adapters to read. No secrets here: the password is in .env.
+
+# Seconds between readings. Each one signs in to the adapter for about 10 seconds, and
+# nobody else can use its web page during that time.
+interval = 60
+
+[[adapters]]
+address = "192.168.1.4"
+# name = "Office"   # shown in the dashboard instead of the address
+
+[[adapters]]
+address = "192.168.1.5"

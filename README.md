@@ -2,12 +2,16 @@
 
 # HomelabMonitoring
 
-Monitoring for a MikroTik CRS305-1G-4S+ running SwOS, and a Freebox Ultra.
+Monitoring for a MikroTik CRS305-1G-4S+ running SwOS, a Freebox Ultra, and two TP-Link
+PG2400P powerline adapters.
 
 ```
-CRS305  ◀─SNMP v2c── snmp_exporter    ◀─mTLS─┐
-        (not secured)                         ├─ Prometheus ◀─mTLS─ Grafana ◀─HTTPS─ browser
-Freebox ◀──HTTPS──── freebox-exporter ◀─mTLS─┘
+CRS305  ◀─SNMP v2c── snmp_exporter      ◀─mTLS─┐
+        (not secured)                           │
+Freebox ◀──HTTPS──── freebox-exporter   ◀─mTLS─┼─ Prometheus ◀─mTLS─ Grafana ◀─HTTPS─ browser
+                                                │
+PG2400P ◀──HTTP───── powerline-exporter ◀─mTLS─┘
+        (not secured)
 ```
 
 ## Setup
@@ -16,8 +20,11 @@ Freebox ◀──HTTPS──── freebox-exporter ◀─mTLS─┘
 2. Give the switch a fixed IP (static, or a DHCP reservation) and put it in
    [`prometheus/targets/switches.yml`](prometheus/targets/switches.yml).
    The Freebox address is `address` in [`freebox/config.toml`](freebox/config.toml).
+   Give the powerline adapters fixed IPs too, listed in
+   [`powerline/config.toml`](powerline/config.toml).
 3. Create your settings file and fill it in. `openssl rand -hex 32` makes a value
-   for `GRAFANA_SECRET_KEY`.
+   for `GRAFANA_SECRET_KEY`. `POWERLINE_PASSWORD` is the web password of the powerline
+   adapters, the same on both; read [Security](#security) before choosing it.
 
    ```sh
    cp .env.example .env
@@ -58,11 +65,12 @@ The dashboards are at **https://localhost:3000**. Log in with `GRAFANA_ADMIN_USE
 `GRAFANA_ADMIN_PASSWORD` from `.env`. Do not click through a certificate warning: once
 step 7 is done, a warning means something is wrong.
 
-| Dashboard        | What it is                                                          |
-| ---------------- | ------------------------------------------------------------------- |
-| CRS305 switch    | The home page                                                       |
-| Freebox Ultra    | Everyday view of the Freebox                                        |
-| Freebox detailed | The exporter's own board: per-station Wi-Fi, packets, DHCP, VPN, … |
+| Dashboard          | What it is                                                         |
+| ------------------ | ------------------------------------------------------------------ |
+| CRS305 switch      | The home page                                                      |
+| Freebox Ultra      | Everyday view of the Freebox                                       |
+| Freebox detailed   | The exporter's own board: per-station Wi-Fi, packets, DHCP, VPN, … |
+| Powerline adapters | Link rate, damaged blocks, attenuation and traffic of the adapters |
 
 The links at the top of each one lead to the others.
 
@@ -81,8 +89,10 @@ docker compose exec grafana grafana cli admin reset-admin-password 'new-password
 | Grafana → Prometheus               | TLS 1.3, both sides verified by certificate        |
 | Prometheus → snmp_exporter         | TLS 1.3, both sides verified by certificate        |
 | Prometheus → Freebox proxy         | TLS 1.3, both sides verified by certificate        |
+| Prometheus → powerline-exporter    | TLS 1.3, both sides verified by certificate        |
 | freebox-exporter → Freebox         | TLS, verified against Free's own root CAs only     |
 | snmp_exporter → switch             | **None.** SwOS only offers SNMP v1/v2c             |
+| powerline-exporter → adapters      | **None.** The adapters only offer plain HTTP       |
 
 - Only Grafana publishes a port. The links between containers are on internal Docker
   networks.
@@ -119,6 +129,16 @@ No setting in this project can fix that. The ways to do it are on the switch:
 - Booting the CRS305 into RouterOS and using SNMPv3 with authentication and
   encryption. This means configuring the switch again.
 
+**The powerline leg is the weakest.** The adapters have no HTTPS, so each reading sends
+a hash of their password, then a session token, in clear text. The hash alone is enough
+to sign in. Someone on your LAN who intercepts it could change settings, reset the
+adapters or upload firmware to them, and could feed the dashboard false values. This
+project only reads, but it cannot protect that connection.
+
+- Give the adapters a password you use nowhere else.
+- If that risk is not worth the graphs, run `docker compose stop powerline-exporter`
+  (a later `docker compose up -d` starts it again).
+
 ## Certificates
 
 There are two private authorities: `certs/ca.crt` for the browser, which you trust on
@@ -153,7 +173,17 @@ Release notes: [Prometheus](https://github.com/prometheus/prometheus/releases),
 [snmp_exporter](https://github.com/prometheus/snmp_exporter/releases),
 [Grafana](https://github.com/grafana/grafana/releases),
 [ghostunnel](https://github.com/ghostunnel/ghostunnel/releases),
-[freebox-exporter-rs](https://github.com/shackerd/freebox-exporter-rs/releases).
+[freebox-exporter-rs](https://github.com/shackerd/freebox-exporter-rs/releases),
+[Python](https://www.python.org/downloads/).
+
+**The powerline exporter** is the code in [`powerline/`](powerline/), run by the official
+Python image with no extra packages. After changing the code or the image, run its tests
+with the image from `compose.yaml`:
+
+```sh
+docker run --rm --network none -v "$PWD/powerline:/app:ro" \
+  "$(docker compose config --images | grep ^python)" python -B -m unittest discover -s /app
+```
 
 **The Freebox exporter is built here** from a pinned commit, because the published
 arm64 image of 0.0.29 crashes on most starts. [`freebox/Dockerfile`](freebox/Dockerfile)
@@ -172,7 +202,10 @@ seen in the selected time range; a few panels are taller. Redo these when updati
   `docker compose down -v` deletes it, including the Freebox token.
 - **Gaps in graphs:** nothing is recorded while the Mac is asleep or Docker is not
   running. Enable "start at login" in OrbStack to survive reboots.
-- **Changed the community?** Edit `.env`, then run `docker compose up -d`.
+- **Changed the community or the powerline password?** Edit `.env`, then run
+  `docker compose up -d`.
+- **Powerline web pages:** an adapter accepts one session at a time. It is read for about
+  10 seconds every minute; while you are signed in, its graphs pause.
 - **Another SwOS switch** (same community): add its IP to `switches.yml`. It shows up
   in the dashboard's **Switch** menu. The panels assume five ports.
 - **Editing a dashboard:** the provisioned ones are read-only. Save a copy in Grafana,
@@ -194,12 +227,27 @@ VPN servers. Device names, addresses and your public IP are stored in Prometheus
 the retention period. Collection is chosen under `[metrics]` in `freebox/config.toml`;
 after a change, run `docker compose restart freebox-exporter`.
 
+**Powerline adapters:** link rate in both directions, attenuation, estimated cable
+length, the adapter's throughput estimate, powerline blocks (total, damaged, re-sent),
+bytes, packets, drops and errors, renegotiations, coordinator losses and Ethernet socket
+speeds. Which adapters to read, and how often, is in `powerline/config.toml`; after a
+change, run `docker compose restart powerline-exporter`. The protocol was worked out by
+[tp-link-pg2400p-reverse-engineering](https://github.com/MikeeI/tp-link-pg2400p-reverse-engineering)
+and the Home Assistant integrations
+[ha-currentlink](https://github.com/petrouv/ha-currentlink) and
+[ha-tplink-powerline](https://github.com/crivabene/ha-tplink-powerline). Tested with
+firmware 1.1.0.
+
 ## Troubleshooting
 
 - **Switch "Unreachable":** `docker compose logs snmp-exporter` shows SNMP errors.
   Check the community, the IP, and SwOS **System → Allow From**.
 - **Freebox shows "No data":** `docker compose logs freebox-exporter`. If the token was
   revoked, register again (setup step 5).
+- **Powerline "Not read":** `docker compose logs powerline-exporter`. `busy` means
+  someone is signed in to the adapter. `rejected` means a wrong password: the exporter
+  stops there, since about ten wrong tries lock the adapter. Fix `.env`, then run
+  `docker compose up -d --force-recreate powerline-exporter`.
 - **No data at all:** `docker compose logs prometheus grafana`. An `x509` error means
   the certificates do not match what is running; recreate the containers.
 - **Blue ⓘ on some panels:** Prometheus notes that some counter names lack a `_total`

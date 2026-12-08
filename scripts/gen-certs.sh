@@ -14,8 +14,8 @@ set -eu
 cd "$(dirname "$0")/.."
 DAYS=824 # macOS rejects server certificates valid for more than 825 days
 
-SERVERS="prometheus snmp-exporter freebox-tls" # certs/<name>.crt
-CLIENTS="grafana prometheus"                        # certs/<name>-client.crt
+SERVERS="prometheus snmp-exporter freebox-tls powerline-exporter" # certs/<name>.crt
+CLIENTS="grafana prometheus"                                      # certs/<name>-client.crt
 
 browser=no
 internal=no

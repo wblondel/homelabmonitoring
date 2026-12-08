@@ -31,6 +31,12 @@ scrape_configs:
     static_configs:
       - targets: [freebox-tls:9103]
 
+  - job_name: powerline
+    scheme: https
+    tls_config: *mtls
+    static_configs:
+      - targets: [powerline-exporter:9104]
+
   - job_name: snmp-exporter
     scheme: https
     tls_config: *mtls
