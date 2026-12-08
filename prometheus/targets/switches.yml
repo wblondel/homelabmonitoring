@@ -1,3 +1,4 @@
-# SwOS switches to poll. Prometheus reloads this file automatically.
+# SwOS switches to poll. Prometheus reloads this file automatically. The firewall in
+# compose.yaml (snmp-net) must allow the same addresses.
 - targets:
     - 192.168.1.9 # CRS305-1G-4S+

@@ -1,0 +1,12 @@
+# Proposes a pull request when a newer image is published. Plugin versions and the source
+# commits of the programs built here are not covered: see "Updating" in the README.
+version: 2
+updates:
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directories: [/freebox, /ghostunnel, /grafana, /netguard]
+    schedule:
+      interval: weekly

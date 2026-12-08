@@ -1,6 +1,13 @@
 global:
   scrape_interval: 30s
   scrape_timeout: 20s
+  # Some values come from the network unauthenticated (SNMP, the powerline adapters). A
+  # forged or runaway reply is refused rather than filling the disk. Today's largest
+  # target sends about 1,200 samples.
+  sample_limit: 20000
+  label_limit: 60
+  label_value_length_limit: 512
+  body_size_limit: 10MB
 
 scrape_configs:
   - job_name: snmp

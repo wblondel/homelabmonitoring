@@ -1,0 +1,28 @@
+#!/bin/sh
+# Refuses a commit that adds one of your real secrets, a private key, or a file that only
+# holds secrets. Turn it on once per clone: git config core.hooksPath .githooks
+set -eu
+cd "$(git rev-parse --show-toplevel)"
+
+refuse() {
+	echo "pre-commit: $1" >&2
+	exit 1
+}
+
+! git diff --cached --name-only --diff-filter=d | grep -qE '^(secrets|certs)/|^\.env$' ||
+	refuse "this commit adds a file that must stay on this machine"
+
+added=$(git diff --cached --text --no-color --no-ext-diff -U0 | grep '^+' || true)
+
+! printf '%s\n' "$added" | grep -qE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' ||
+	refuse "this commit adds a private key"
+
+for file in secrets/*; do
+	[ -f "$file" ] || continue
+	case "$file" in
+	*.yml) value=$(sed -n "s/^ *community: '\(.*\)'$/\1/p" "$file") ;;
+	*) value=$(cat "$file") ;;
+	esac
+	[ -z "$value" ] || ! printf '%s\n' "$added" | grep -qF -- "$value" ||
+		refuse "this commit adds the secret held in $file"
+done

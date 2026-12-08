@@ -1,4 +1,5 @@
-# Powerline adapters to read. No secrets here: the password is in .env.
+# Powerline adapters to read. No secrets here: the password is in secrets/.
+# The firewall in compose.yaml (powerline-net) must list the same addresses.
 
 # Seconds between readings. Each one signs in to the adapter for about 10 seconds, and
 # nobody else can use its web page during that time.

@@ -5,7 +5,6 @@ accepts one session. The results are served over mutual TLS, to Prometheus only.
 Standard library only.
 """
 
-import os
 import signal
 import ssl
 import threading
@@ -16,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from adapter import Adapter, AdapterError, Rejected
 
 CONFIG = "/app/config.toml"
+PASSWORD = "/run/secrets/powerline_password"
 PORT = 9104
 CLIENT_NAME = "prometheus"  # the only certificate allowed to read the metrics
 
@@ -322,7 +322,10 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     with open(CONFIG, "rb") as file:
         config = tomllib.load(file)
-    password = os.environ["POWERLINE_PASSWORD"]
+    with open(PASSWORD, encoding="utf-8") as file:
+        password = file.read().rstrip("\r\n")
+    if not password:
+        raise SystemExit(f"{PASSWORD} is empty")
     stop = threading.Event()
     pollers = [
         Poller(

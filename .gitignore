@@ -1,3 +1,4 @@
 .env
 certs/
+secrets/
 .DS_Store
