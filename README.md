@@ -16,7 +16,8 @@ Freebox ◀──HTTPS──── freebox-exporter ◀─mTLS─┘
 2. Give the switch a fixed IP (static, or a DHCP reservation) and put it in
    [`prometheus/targets/switches.yml`](prometheus/targets/switches.yml).
    The Freebox address is `address` in [`freebox/config.toml`](freebox/config.toml).
-3. Create your settings file and fill it in:
+3. Create your settings file and fill it in. `openssl rand -hex 32` makes a value
+   for `GRAFANA_SECRET_KEY`.
 
    ```sh
    cp .env.example .env
@@ -88,6 +89,18 @@ docker compose exec grafana grafana cli admin reset-admin-password 'new-password
 - `scripts/gen-certs.sh` deletes each CA key after signing. The CA you trust signs only
   Grafana's certificate and is restricted to `localhost`.
 - Downloaded images are pinned by digest, so a tag cannot be swapped underneath you.
+- Grafana encrypts the secrets it stores with `GRAFANA_SECRET_KEY`, not with the
+  public key it ships with.
+
+**Changing `GRAFANA_SECRET_KEY`** makes what Grafana already stored unreadable, so reset
+its database too. The dashboards and data source come back from this folder, and metrics
+are kept by Prometheus. Anything you made inside Grafana is lost.
+
+```sh
+docker compose rm -sf grafana
+docker volume rm homelabmonitoring_grafana-data
+docker compose up -d
+```
 
 **The Freebox token.** The exporter holds an app token, in the `freebox-data` volume.
 Revoke it under Settings → Access management → Applications. In Freebox OS you can also

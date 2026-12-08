@@ -94,6 +94,9 @@ services:
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      # Both encrypt what Grafana stores. Their defaults are a public value.
+      GF_SECURITY_SECRET_KEY__FILE: /etc/grafana/secret_key
+      GF_SECRETS_MANAGER_ENCRYPTION_SECRET_KEY_V1_SECRET_KEY__FILE: /etc/grafana/secret_key
       GF_SERVER_PROTOCOL: https
       GF_SERVER_CERT_FILE: /certs/server.crt
       GF_SERVER_CERT_KEY: /certs/server.key
@@ -109,6 +112,9 @@ services:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
+    configs:
+      - source: grafana_secret_key
+        target: /etc/grafana/secret_key
     secrets:
       - { source: internal_ca, target: /certs/ca.crt }
       - { source: grafana_crt, target: /certs/server.crt }
@@ -148,8 +154,10 @@ secrets:
   freebox_tls_crt: { file: ./certs/freebox-tls.crt }
   freebox_tls_key: { file: ./certs/freebox-tls.key }
 
-# Rendered from .env, so the community string never lands in a tracked file.
+# Rendered from .env, so these secrets never land in a tracked file.
 configs:
+  grafana_secret_key:
+    content: "${GRAFANA_SECRET_KEY:?set GRAFANA_SECRET_KEY in .env}"
   snmp_auth:
     content: |
       auths:
