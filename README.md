@@ -214,8 +214,9 @@ hand, change a tag and its digest, which this prints:
 docker buildx imagetools inspect prom/prometheus:vX.Y.Z-distroless --format '{{.Manifest.Digest}}'
 ```
 
-Then rebuild, restart and check. `--no-cache` also picks up newer Alpine packages for
-the firewall image.
+Then, as after merging one of its pull requests, rebuild, restart and check. Compose does
+not rebuild by itself. `--no-cache` also picks up newer Alpine packages for the firewall
+image.
 
 ```sh
 docker compose build --no-cache

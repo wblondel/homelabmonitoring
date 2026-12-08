@@ -12,7 +12,8 @@ x-service: &service
 
 # Every image built here has "pull_policy: never". Without it, Compose first tries to
 # download the image by name, and would run whatever someone published under that name.
-# A missing image is still built from the folder.
+# A missing image is still built from the folder. These images have no tag on purpose:
+# Dependabot looks tagged ones up on Docker Hub, where they do not exist.
 
 # A container that owns a network stack and firewalls it (netguard/guard.sh). The services
 # it protects join that stack. NET_ADMIN is what loads the rules; nothing in it listens.
@@ -74,7 +75,7 @@ services:
   # loopback and is the one way in. Built locally; ghostunnel/Dockerfile says why.
   freebox-tls:
     <<: *service
-    image: homelabmonitoring/ghostunnel:1.11.5
+    image: homelabmonitoring/ghostunnel
     build: ./ghostunnel
     pull_policy: never
     command:
@@ -98,7 +99,7 @@ services:
   # Reads the Freebox API over HTTPS. Built locally; freebox/Dockerfile says why.
   freebox-exporter:
     <<: *service
-    image: homelabmonitoring/freebox-exporter:0.0.29-2
+    image: homelabmonitoring/freebox-exporter
     build: ./freebox
     pull_policy: never
     command: [-c, /etc/freebox-exporter/config.toml, serve]
@@ -179,7 +180,7 @@ services:
   # Built locally; grafana/Dockerfile says why.
   grafana:
     <<: *service
-    image: homelabmonitoring/grafana:13.3.2
+    image: homelabmonitoring/grafana
     build: ./grafana
     pull_policy: never
     environment:
