@@ -1,6 +1,6 @@
 name: homelabmonitoring
 
-# Every connection between these containers is mutual TLS. Run scripts/gen-certs.sh first.
+# Every network connection between these containers is mutual TLS. Run scripts/gen-certs.sh first.
 
 x-service: &service
   restart: unless-stopped
@@ -22,10 +22,49 @@ services:
     volumes:
       - ./snmp_exporter/web.yml:/etc/snmp_exporter/web.yml:ro
     secrets:
-      - { source: ca, target: /certs/ca.crt }
+      - { source: internal_ca, target: /certs/ca.crt }
       - { source: snmp_exporter_crt, target: /certs/server.crt }
       - { source: snmp_exporter_key, target: /certs/server.key }
     networks: [scrape, lan]
+
+  # The Freebox exporter can only serve plain HTTP. This proxy owns a private network
+  # stack, the exporter joins it and listens on loopback only, so this is the one way in.
+  freebox-tls:
+    <<: *service
+    image: ghostunnel/ghostunnel:v1.11.5-distroless@sha256:a3199c5d87b90ebcaf83ac03ae4ae0c229e41118b6fc7ec5a7a4deb38ec6f0a4
+    command:
+      - server
+      - --listen=0.0.0.0:9103
+      - --target=127.0.0.1:9102
+      - --cert=/certs/server.crt
+      - --key=/certs/server.key
+      - --cacert=/certs/ca.crt
+      - --allow-dns=prometheus
+    read_only: true
+    hostname: homelabmonitoring # the device name shown in Freebox OS
+    secrets:
+      - { source: internal_ca, target: /certs/ca.crt }
+      - { source: freebox_tls_crt, target: /certs/server.crt }
+      - { source: freebox_tls_key, target: /certs/server.key }
+    networks: [freebox, freebox_lan]
+
+  # Reads the Freebox API over HTTPS. Built locally; freebox/Dockerfile says why.
+  freebox-exporter:
+    <<: *service
+    image: homelabmonitoring/freebox-exporter:0.0.29
+    build: ./freebox
+    command: [-c, /etc/freebox-exporter/config.toml, serve]
+    read_only: true
+    environment:
+      # Trust Free's root CAs and nothing else, including for authenticated requests.
+      SSL_CERT_FILE: /etc/freebox-exporter/freebox-roots.pem
+    volumes:
+      - ./freebox/config.toml:/etc/freebox-exporter/config.toml:ro
+      - ./freebox/freebox-roots.pem:/etc/freebox-exporter/freebox-roots.pem:ro
+      - freebox-data:/data # app token and logs
+    network_mode: service:freebox-tls
+    depends_on:
+      - freebox-tls
 
   prometheus:
     <<: *service
@@ -39,13 +78,13 @@ services:
       - ./prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
     secrets:
-      - { source: ca, target: /certs/ca.crt }
+      - { source: internal_ca, target: /certs/ca.crt }
       - { source: prometheus_crt, target: /certs/server.crt }
       - { source: prometheus_key, target: /certs/server.key }
       - { source: prometheus_client_crt, target: /certs/client.crt }
       - { source: prometheus_client_key, target: /certs/client.key }
     # Not published: only Grafana talks to Prometheus.
-    networks: [query, scrape]
+    networks: [query, scrape, freebox]
     depends_on:
       - snmp-exporter
 
@@ -71,7 +110,7 @@ services:
       - ./grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     secrets:
-      - { source: ca, target: /certs/ca.crt }
+      - { source: internal_ca, target: /certs/ca.crt }
       - { source: grafana_crt, target: /certs/server.crt }
       - { source: grafana_key, target: /certs/server.key }
       - { source: grafana_client_crt, target: /certs/client.crt }
@@ -89,10 +128,13 @@ networks:
   scrape: # Prometheus -> snmp_exporter
     internal: true
   lan: # snmp_exporter -> switch
+  freebox: # Prometheus -> Freebox exporter
+    internal: true
+  freebox_lan: # Freebox exporter -> Freebox
 
 # Each service is given only its own private keys.
 secrets:
-  ca: { file: ./certs/ca.crt }
+  internal_ca: { file: ./certs/internal-ca.crt }
   grafana_crt: { file: ./certs/grafana.crt }
   grafana_key: { file: ./certs/grafana.key }
   grafana_client_crt: { file: ./certs/grafana-client.crt }
@@ -103,6 +145,8 @@ secrets:
   prometheus_client_key: { file: ./certs/prometheus-client.key }
   snmp_exporter_crt: { file: ./certs/snmp-exporter.crt }
   snmp_exporter_key: { file: ./certs/snmp-exporter.key }
+  freebox_tls_crt: { file: ./certs/freebox-tls.crt }
+  freebox_tls_key: { file: ./certs/freebox-tls.key }
 
 # Rendered from .env, so the community string never lands in a tracked file.
 configs:
@@ -116,3 +160,4 @@ configs:
 volumes:
   prometheus-data:
   grafana-data:
+  freebox-data:

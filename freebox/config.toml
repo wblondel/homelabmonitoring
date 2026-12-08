@@ -1,0 +1,37 @@
+# freebox-exporter-rs settings. No secrets here: the app token lives in a Docker volume.
+
+[api]
+# Seconds between calls to the Freebox; matches the Prometheus scrape interval.
+refresh = 30
+connect_timeout = 3
+request_timeout = 10
+# Connect straight to the box instead of trusting DNS. Its certificate is still verified.
+address = "192.168.1.1"
+
+[metrics]
+connection = true
+lan = true
+lan_browser = true
+switch = true
+wifi = true
+system = true
+dhcp = true
+vpn = true
+# Not wanted. VM metrics would also need an extra permission on the Freebox.
+nas = false
+download = false
+vm = false
+raid = false
+ddns = false
+prefix = "fbx_exporter"
+
+[policies]
+unresolved_station_hostnames = "relabel"
+
+[core]
+data_directory = "/data"
+port = 9102
+
+[log]
+level = "Info"
+retention = 7

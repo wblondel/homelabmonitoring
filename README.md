@@ -2,11 +2,12 @@
 
 # HomelabMonitoring
 
-Monitoring for a MikroTik CRS305-1G-4S+ running SwOS.
+Monitoring for a MikroTik CRS305-1G-4S+ running SwOS, and a Freebox Ultra.
 
 ```
-CRS305 ◀──SNMP v2c── snmp_exporter ◀──mTLS── Prometheus ◀──mTLS── Grafana ◀──HTTPS── browser
-       (not secured)
+CRS305  ◀─SNMP v2c── snmp_exporter    ◀─mTLS─┐
+        (not secured)                         ├─ Prometheus ◀─mTLS─ Grafana ◀─HTTPS─ browser
+Freebox ◀──HTTPS──── freebox-exporter ◀─mTLS─┘
 ```
 
 ## Setup
@@ -14,20 +15,36 @@ CRS305 ◀──SNMP v2c── snmp_exporter ◀──mTLS── Prometheus ◀�
 1. In SwOS, open the **SNMP** tab, tick **Enabled** and note the **Community**.
 2. Give the switch a fixed IP (static, or a DHCP reservation) and put it in
    [`prometheus/targets/switches.yml`](prometheus/targets/switches.yml).
+   The Freebox address is `address` in [`freebox/config.toml`](freebox/config.toml).
 3. Create your settings file and fill it in:
 
    ```sh
    cp .env.example .env
    ```
 
-4. Create the certificates, then start:
+4. Create the certificates:
 
    ```sh
    ./scripts/gen-certs.sh
+   ```
+
+5. Register with the Freebox, and accept "Prometheus Exporter" on its screen. The
+   first run also builds the exporter, which takes a few minutes.
+
+   ```sh
+   docker compose run --rm freebox-exporter -c /etc/freebox-exporter/config.toml register
+   ```
+
+   Then, in Freebox OS under Settings → Access management → Applications, turn off
+   any permissions the app was given. It only needs to read.
+
+6. Start:
+
+   ```sh
    docker compose up -d
    ```
 
-5. Tell macOS to trust the certificate authority (it asks for your password):
+7. Tell macOS to trust the browser certificate authority (it asks for your password):
 
    ```sh
    security add-trusted-cert -r trustRoot -p ssl -k ~/Library/Keychains/login.keychain-db certs/ca.crt
@@ -36,9 +53,17 @@ CRS305 ◀──SNMP v2c── snmp_exporter ◀──mTLS── Prometheus ◀�
    Firefox keeps its own list: import `certs/ca.crt` under
    Settings → Certificates → Authorities.
 
-The dashboard is at **https://localhost:3000**. Log in with `GRAFANA_ADMIN_USER` and
-`GRAFANA_ADMIN_PASSWORD` from `.env`. Do not click through a certificate warning:
-once step 5 is done, a warning means something is wrong.
+The dashboards are at **https://localhost:3000**. Log in with `GRAFANA_ADMIN_USER` and
+`GRAFANA_ADMIN_PASSWORD` from `.env`. Do not click through a certificate warning: once
+step 7 is done, a warning means something is wrong.
+
+| Dashboard        | What it is                                                          |
+| ---------------- | ------------------------------------------------------------------- |
+| CRS305 switch    | The home page                                                       |
+| Freebox Ultra    | Everyday view of the Freebox                                        |
+| Freebox detailed | The exporter's own board: per-station Wi-Fi, packets, DHCP, VPN, … |
+
+The links at the top of each one lead to the others.
 
 Grafana only reads the password from `.env` when its data volume is first created.
 To change it later:
@@ -49,17 +74,25 @@ docker compose exec grafana grafana cli admin reset-admin-password 'new-password
 
 ## Security
 
-| Connection                 | Protection                                           |
-| -------------------------- | ---------------------------------------------------- |
-| Browser → Grafana          | TLS 1.3, listening on this Mac only, password        |
-| Grafana → Prometheus       | TLS 1.3, both sides verified by certificate          |
-| Prometheus → snmp_exporter | TLS 1.3, both sides verified by certificate          |
-| snmp_exporter → switch     | **None.** SwOS only offers SNMP v1/v2c               |
+| Connection                         | Protection                                         |
+| ---------------------------------- | -------------------------------------------------- |
+| Browser → Grafana                  | TLS 1.3, listening on this Mac only, password      |
+| Grafana → Prometheus               | TLS 1.3, both sides verified by certificate        |
+| Prometheus → snmp_exporter         | TLS 1.3, both sides verified by certificate        |
+| Prometheus → Freebox proxy         | TLS 1.3, both sides verified by certificate        |
+| freebox-exporter → Freebox         | TLS, verified against Free's own root CAs only     |
+| snmp_exporter → switch             | **None.** SwOS only offers SNMP v1/v2c             |
 
-- Prometheus and the exporter publish no ports, and sit on internal Docker networks.
-- `scripts/gen-certs.sh` deletes the CA key after signing, and the CA is restricted
-  to the names used here, so trusting it does not let anyone impersonate other sites.
-- Images are pinned by digest, so a tag cannot be swapped underneath you.
+- Only Grafana publishes a port. The links between containers are on internal Docker
+  networks.
+- `scripts/gen-certs.sh` deletes each CA key after signing. The CA you trust signs only
+  Grafana's certificate and is restricted to `localhost`.
+- Downloaded images are pinned by digest, so a tag cannot be swapped underneath you.
+
+**The Freebox token.** The exporter holds an app token, in the `freebox-data` volume.
+Revoke it under Settings → Access management → Applications. In Freebox OS you can also
+refuse new application requests once registered, and turn off remote API access if you
+do not manage the box from outside.
 
 **The SNMP leg.** The community string and the statistics cross the network in clear
 text, with nothing to prove who answered. Someone on your LAN who spoofs ARP could
@@ -75,15 +108,24 @@ No setting in this project can fix that. The ways to do it are on the switch:
 
 ## Certificates
 
-They expire after 824 days (the current ones on 10 March 2029). To renew:
+There are two private authorities: `certs/ca.crt` for the browser, which you trust on
+your Mac, and `certs/internal-ca.crt` for the containers. Certificates expire after 824
+days. To see when:
 
 ```sh
-./scripts/gen-certs.sh --force
+openssl x509 -noout -enddate -in certs/grafana.crt
+openssl x509 -noout -enddate -in certs/prometheus.crt
+```
+
+To renew the container certificates:
+
+```sh
+./scripts/gen-certs.sh --internal
 docker compose up -d --force-recreate
 ```
 
-Then repeat setup step 5 and delete the old "HomelabMonitoring local CA" in
-Keychain Access.
+To renew everything, use `--force` instead. Then repeat setup step 7 and delete the
+old "HomelabMonitoring local CA" in Keychain Access.
 
 ## Updating
 
@@ -96,40 +138,56 @@ docker compose up -d
 
 Release notes: [Prometheus](https://github.com/prometheus/prometheus/releases),
 [snmp_exporter](https://github.com/prometheus/snmp_exporter/releases),
-[Grafana](https://github.com/grafana/grafana/releases).
+[Grafana](https://github.com/grafana/grafana/releases),
+[ghostunnel](https://github.com/ghostunnel/ghostunnel/releases),
+[freebox-exporter-rs](https://github.com/shackerd/freebox-exporter-rs/releases).
+
+**The Freebox exporter is built here** from a pinned commit, because the published
+arm64 image of 0.0.29 crashes on most starts. [`freebox/Dockerfile`](freebox/Dockerfile)
+lists the two changes. To update it, change the commit there and the tag in
+`compose.yaml`, then run `docker compose up -d --build`.
+
+**The detailed Freebox dashboard** is a copy of `grafana-board.json` from
+freebox-exporter-rs 0.0.29 ([MIT licence](grafana/dashboards/freebox-detailed.LICENSE)).
+Changes: the News panel is gone (it loaded a feed through a third-party proxy), as are
+the DDNS, xDSL, NAS, Download, VM and RAID parts; "Connections" only charts devices
+seen in the selected time range; a few panels are taller. Redo these when updating it.
 
 ## Day to day
 
 - **Stop / start:** `docker compose down` / `docker compose up -d`. Data is kept.
-  `docker compose down -v` deletes it.
+  `docker compose down -v` deletes it, including the Freebox token.
 - **Gaps in graphs:** nothing is recorded while the Mac is asleep or Docker is not
   running. Enable "start at login" in OrbStack to survive reboots.
 - **Changed the community?** Edit `.env`, then run `docker compose up -d`.
 - **Another SwOS switch** (same community): add its IP to `switches.yml`. It shows up
   in the dashboard's **Switch** menu. The panels assume five ports.
-- **Editing the dashboard:** the provisioned one is read-only. Save a copy in Grafana,
-  or export its JSON over `grafana/dashboards/crs305.json`.
+- **Editing a dashboard:** the provisioned ones are read-only. Save a copy in Grafana,
+  or export its JSON over the file in `grafana/dashboards/`.
 - **Access from other devices:** add the Mac's hostname to both `nameConstraints` and
-  the `grafana` line in `scripts/gen-certs.sh`, renew the certificates, set
+  the `grafana` line in `scripts/gen-certs.sh`, run it with `--force`, set
   `GF_SERVER_ROOT_URL`, and publish `3000:3000` instead of `127.0.0.1:3000:3000`.
   Each device must also trust `certs/ca.crt`.
 
-## What SwOS does and does not report
+## What is and is not reported
 
-Reported: per-port traffic, packets, errors, discards, link state and speed, uptime,
-SwOS version, and CPU temperature.
+**Switch:** per-port traffic, packets, errors, discards, link state and speed, uptime,
+SwOS version, and CPU temperature. Not CPU or memory load. SFP+ module diagnostics
+return placeholder values for the modules installed, as is usual for DAC cables.
 
-Not reported: CPU or memory load.
-
-SFP+ diagnostics (module temperature, optical power) return placeholder values for
-the modules currently installed, which is usual for DAC cables and modules without
-DDM. There is no dashboard panel for them.
+**Freebox:** internet throughput and totals, fibre optical power, temperatures, fan
+speed, LAN ports, Wi-Fi radios and clients, devices on the network, DHCP leases and
+VPN servers. Device names, addresses and your public IP are stored in Prometheus for
+the retention period. Collection is chosen under `[metrics]` in `freebox/config.toml`;
+after a change, run `docker compose restart freebox-exporter`.
 
 ## Troubleshooting
 
-- **"Unreachable"** on the dashboard: `docker compose logs snmp-exporter` shows SNMP
-  errors. Check the community, the IP, and SwOS **System → Allow From**.
+- **Switch "Unreachable":** `docker compose logs snmp-exporter` shows SNMP errors.
+  Check the community, the IP, and SwOS **System → Allow From**.
+- **Freebox shows "No data":** `docker compose logs freebox-exporter`. If the token was
+  revoked, register again (setup step 5).
 - **No data at all:** `docker compose logs prometheus grafana`. An `x509` error means
   the certificates do not match what is running; recreate the containers.
-- **Blue ⓘ on some panels:** Prometheus notes that SNMP counter names lack a
-  `_total` suffix. It is harmless.
+- **Blue ⓘ on some panels:** Prometheus notes that some counter names lack a `_total`
+  suffix. It is harmless.
