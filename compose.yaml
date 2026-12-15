@@ -127,7 +127,7 @@ services:
   # Reads the powerline adapters, which only speak plain HTTP. Its code is in powerline/.
   powerline-exporter:
     <<: *service
-    image: cgr.dev/chainguard/python:latest@sha256:132d5a4bcae283946e429b5f727acd8e13188c56d8cc0dc86a9c4e4c7be50797 # Python 3.15.2
+    image: cgr.dev/chainguard/python:latest@sha256:b91f343e7b7d70766c787f70eec6c569cbe41113381e04fe40477ed2afd86632 # Python 3.15.2
     command: [-B, -u, /app/exporter.py]
     stop_grace_period: 30s # time to finish reading and sign out of the adapters
     volumes:
