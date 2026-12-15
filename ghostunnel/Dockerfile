@@ -1,7 +1,7 @@
 # ghostunnel 1.11.5, built from its release commit with a current Go toolchain, into an
 # image that holds nothing but the program. Two changes: go-jose is moved to its patched
 # version, and TLS 1.2 is refused (it has no option for that).
-FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+FROM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
 RUN apk add --no-cache git
 WORKDIR /src
 RUN git init -q . \
